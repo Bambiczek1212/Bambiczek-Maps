@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bambiczek Maps - Nawigacja z Głosem AI</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    .dashboard-glass {
+      background: rgba(15, 23, 42, 0.88);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    
+    .pulse-mic {
+      animation: pulse 1.5s infinite;
+    }
+
+    @keyframes pulse {
+      0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+      70% { transform: scale(1.08); box-shadow: 0 0 0 12px rgba(239, 68, 68, 0); }
+      100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+    }
+
+    #wheel {
+      transition: transform 0.2s ease-out;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-white font-sans h-screen overflow-hidden select-none">
+
+  <!-- Aplikacja Ekran Główny -->
+  <div class="relative w-full h-full flex flex-col justify-between">
+    
+    <!-- Visual Simulator - Canvas z autostradą, rondami i zakrętami -->
+    <canvas id="navCanvas" class="absolute inset-0 w-full h-full z-0"></canvas>
+
+    <!-- GÓRNY PASEK NAWIGACJI -->
+    <div class="relative z-10 p-4 max-w-xl w-full mx-auto">
+      <div class="dashboard-glass rounded-2xl p-3 shadow-2xl">
+        
+        <!-- Wyszukiwarka celu -->
+        <div class="flex items-center gap-2 bg-slate-800/90 rounded-xl p-2 border border-slate-700">
+          <i class="fa-solid fa-location-dot text-yellow-400 text-lg ml-2"></i>
+          <input type="text" id="destinationInput" placeholder="Gdzie jedziemy? Np. Rzeszów, Mcdonald, Kraków..." 
+                 value="Rzeszów"
+                 class="bg-transparent border-none outline-none text-white w-full placeholder-slate-400 text-sm md:text-base font-medium">
+          
+          <!-- Przycisk Głosowy Mikrofonu -->
+          <button id="micBtn" title="Mów cel" class="p-2.5 bg-slate-700 hover:bg-slate-600 active:scale-95 rounded-lg text-slate-200 transition">
+            <i class="fa-solid fa-microphone text-yellow-400"></i>
+          </button>
+          
+          <!-- Przycisk Wyznacz Trasę -->
+          <button id="searchBtn" class="px-4 py-2.5 bg-yellow-500 hover:bg-yellow-400 text-slate-950 font-bold rounded-lg text-sm transition active:scale-95">
+            Szukaj
+          </button>
+        </div>
+
+        <!-- Szybki Wybór Miejsc (Guziki z gotowymi miastami) -->
+        <div class="flex items-center gap-2 mt-2 pt-2 border-t border-slate-700/60 overflow-x-auto pb-1 text-xs">
+          <span class="text-slate-400">Szybki cel:</span>
+          <button onclick="quickSet('Rzeszów')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded-md border border-slate-700 text-yellow-300">Rzeszów</button>
+          <button onclick="quickSet('Mcdonald')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded-md border border-slate-700 text-slate-300">McDonald</button>
+          <button onclick="quickSet('Kraków')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded-md border border-slate-700 text-slate-300">Kraków</button>
+          <button onclick="quickSet('Plaża')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded-md border border-slate-700 text-slate-300">Plaża</button>
+        </div>
+
+        <!-- Wybór środka transportu i wskaźnik głosu AI -->
+        <div class="flex justify-between items-center mt-2 pt-2 border-t border-slate-700/60 px-1 text-xs">
+          <div class="flex gap-2">
+            <button id="modeCar" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-yellow-500 text-slate-950 font-semibold shadow">
+              <i class="fa-solid fa-car"></i> Auto
+            </button>
+            <button id="modeWalk" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700">
+              <i class="fa-solid fa-person-walking"></i> Pieszo
+            </button>
+          </div>
+          
+          <div id="aiVoiceStatus" class="flex items-center gap-1.5 text-xs text-yellow-400">
+            <i class="fa-solid fa-robot"></i> Głos AI Bambiczek: Gotowy
+          </div>
+        </div>
+      </div>
+
+      <!-- Karta Aktualnego Wskazania Nawigacji -->
+      <div id="instructionCard" class="dashboard-glass mt-3 rounded-2xl p-4 shadow-2xl border-l-4 border-yellow-400 transition-all">
+        <div class="flex items-center gap-3">
+          <div id="directionIcon" class="w-14 h-14 bg-yellow-500 text-slate-950 rounded-2xl flex items-center justify-center text-3xl font-extrabold shadow-lg shrink-0">
+            <i class="fa-solid fa-arrow-up"></i>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div id="nextTurnText" class="font-bold text-base md:text-lg text-slate-100 truncate">Kliknij 'Start Nawigacji' aby ruszyć do Rzeszowa</div>
+            <div id="destinationText" class="text-xs text-slate-400 mt-0.5">Cel: Rzeszów</div>
+          </div>
+          <div class="text-right shrink-0">
+            <div id="etaTime" class="text-yellow-400 font-extrabold text-xl">1 godz 20 min</div>
+            <div id="etaDist" class="text-xs text-slate-400">112 km</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- DOLNY PASEK: Deska Rozdzielcza Bambiczka -->
+    <div class="relative z-10 p-4 w-full max-w-4xl mx-auto mb-2">
+      <div class="dashboard-glass rounded-3xl p-4 flex flex-col md:flex-row items-center justify-between gap-4 border border-slate-700/80 shadow-2xl">
+        
+        <!-- Zegar i Prędkościomierz -->
+        <div class="flex items-center gap-6">
+          <div class="text-center">
+            <div id="speedometer" class="text-4xl font-black text-yellow-400 tracking-wider">0</div>
+            <div class="text-[10px] text-slate-400 uppercase tracking-widest font-bold">KM/H</div>
+          </div>
+
+          <!-- Kierownica -->
+          <div class="relative flex items-center justify-center">
+            <i id="wheel" class="fa-solid fa-dharmachakra text-5xl text-slate-400"></i>
+          </div>
+
+          <!-- Informacja o łączności GPS -->
+          <div class="hidden sm:block border-l border-slate-700 pl-4 text-xs">
+            <div class="flex items-center gap-1.5 text-emerald-400 font-semibold mb-1">
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
+              GPS AI Bambiczek
+            </div>
+            <div id="clockText" class="text-slate-400">12:00</div>
+          </div>
+        </div>
+
+        <!-- Przycisk Start/Stop -->
+        <div class="flex items-center gap-3 w-full md:w-auto justify-end">
+          <button id="driveBtn" class="flex-1 md:flex-none px-6 py-3.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl transition active:scale-95 flex items-center justify-center gap-2 shadow-lg">
+            <i class="fa-solid fa-location-arrow"></i> Start Nawigacji
+          </button>
+          <button id="stopBtn" class="hidden flex-1 md:flex-none px-6 py-3.5 bg-red-600 hover:bg-red-500 text-white font-bold rounded-xl transition active:scale-95 flex items-center justify-center gap-2">
+            <i class="fa-solid fa-hand"></i> Stop
+          </button>
+        </div>
+
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    // --- STAN NAWIGACJI ---
+    const apiKey = ""; // Gemini API Key załączany w runtime
+    let currentMode = 'car';
+    let isNavigating = false;
+    let speed = 0;
+    let targetSpeed = 0;
+    let currentStep = 0;
+    let progress = 0;
+    let steeringAngle = 0;
+
+    // Słownik z rozbudowanymi realnymi trasami dla komend drogowych Bambiczka
+    const routeTemplates = {
+      'rzeszów': [
+        { turn: 'straight', text: 'Kieruj się prosto drogą ekspresową S19 w stronę Rzeszowa.', dist: 12000, type: 'straight' },
+        { turn: 'roundabout', text: 'Za 300 metrów wjedź na rondo i zjedź drugim zjazdem.', dist: 300, type: 'roundabout' },
+        { turn: 'straight', text: 'Jedź prosto Aleją Powstańców Warszawy przez 2 kilometry.', dist: 2000, type: 'straight' },
+        { turn: 'left', text: 'Za 150 metrów skręć w lewo w stronę Centrum Rzeszowa.', dist: 150, type: 'left' },
+        { turn: 'right', text: 'Za 100 metrów skręć w prawo na ulicę Lisa-Kuli.', dist: 100, type: 'right' },
+        { turn: 'arrive', text: 'Dotarłeś do celu: Rzeszów Centrum!', dist: 0, type: 'arrive' }
+      ],
+      'mcdonald': [
+        { turn: 'straight', text: 'Jedź prosto główną ulicą.', dist: 500, type: 'straight' },
+        { turn: 'roundabout', text: 'Na rondzie zjedź pierwszym zjazdem.', dist: 200, type: 'roundabout' },
+        { turn: 'right', text: 'Za 100 metrów skręć w prawo na parking McDonald.', dist: 100, type: 'right' },
+        { turn: 'arrive', text: 'Jesteś przy restauracji McDonald. Smacznego!', dist: 0, type: 'arrive' }
+      ],
+      'kraków': [
+        { turn: 'straight', text: 'Wjedź na autostradę A4 w kierunku Krakowa.', dist: 25000, type: 'straight' },
+        { turn: 'left', text: 'Trzymaj się lewego pasa na węźle Kraków Południe.', dist: 800, type: 'left' },
+        { turn: 'roundabout', text: 'Za 400 metrów zjedź trzecim zjazdem z ronda.', dist: 400, type: 'roundabout' },
+        { turn: 'arrive', text: 'Dotarłeś do Krakowa!', dist: 0, type: 'arrive' }
+      ]
+    };
+
+    let activeRoute = routeTemplates['rzeszów'];
+
+    // ELEMENTY DOM
+    const canvas = document.getElementById('navCanvas');
+    const ctx = canvas.getContext('2d');
+    const destInput = document.getElementById('destinationInput');
+    const searchBtn = document.getElementById('searchBtn');
+    const micBtn = document.getElementById('micBtn');
+    const modeCar = document.getElementById('modeCar');
+    const modeWalk = document.getElementById('modeWalk');
+    const driveBtn = document.getElementById('driveBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const directionIcon = document.getElementById('directionIcon');
+    const nextTurnText = document.getElementById('nextTurnText');
+    const destinationText = document.getElementById('destinationText');
+    const etaTime = document.getElementById('etaTime');
+    const etaDist = document.getElementById('etaDist');
+    const speedometer = document.getElementById('speedometer');
+    const wheel = document.getElementById('wheel');
+    const clockText = document.getElementById('clockText');
+    const aiVoiceStatus = document.getElementById('aiVoiceStatus');
+
+    // CONVERT PCM AUDIO TO WAV FOR PLAYBACK
+    function pcmToWav(pcmData, sampleRate = 24000) {
+      const numChannels = 1;
+      const bitsPerSample = 16;
+      const byteRate = sampleRate * numChannels * (bitsPerSample / 8);
+      const blockAlign = numChannels * (bitsPerSample / 8);
+      const dataSize = pcmData.length;
+      const buffer = new ArrayBuffer(44 + dataSize);
+      const view = new DataView(buffer);
+
+      function writeString(offset, string) {
+        for (let i = 0; i < string.length; i++) {
+          view.setUint8(offset + i, string.charCodeAt(i));
+        }
+      }
+
+      writeString(0, 'RIFF');
+      view.setUint32(4, 36 + dataSize, true);
+      writeString(8, 'WAVE');
+      writeString(12, 'fmt ');
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, numChannels, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, byteRate, true);
+      view.setUint16(32, blockAlign, true);
+      view.setUint16(34, bitsPerSample, true);
+      writeString(36, 'data');
+      view.setUint32(40, dataSize, true);
+
+      const pcmView = new Uint8Array(pcmData.buffer, pcmData.byteOffset, pcmData.byteLength);
+      new Uint8Array(buffer, 44).set(pcmView);
+
+      return new Blob([buffer], { type: 'audio/wav' });
+    }
+
+    // GENEROWANIE MOWY AI ZA POMOCĄ GEMINI TTS (z fallbackiem do SpeechSynthesis)
+    async function speakAI(text) {
+      aiVoiceStatus.innerHTML = `<i class="fa-solid fa-spinner animate-spin"></i> Generuję głos AI...`;
+
+      try {
+        let retries = 0;
+        let success = false;
+        let responseData = null;
+
+        while (retries < 3 && !success) {
+          try {
+            const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${apiKey}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: `Powiedz wyyraźnie jako nawigacja samochodowa Bambiczka: ${text}` }] }],
+                generationConfig: {
+                  responseModalities: ["AUDIO"],
+                  speechConfig: {
+                    voiceConfig: {
+                      prebuiltVoiceConfig: { voiceName: "Puck" } // dynamiczny głos nawigacji
+                    }
+                  }
+                }
+              })
+            });
+
+            if (res.ok) {
+              responseData = await res.json();
+              success = true;
+            } else {
+              retries++;
+              await new Promise(r => setTimeout(r, 1000 * Math.pow(2, retries)));
+            }
+          } catch(e) {
+            retries++;
+            await new Promise(r => setTimeout(r, 1000 * Math.pow(2, retries)));
+          }
+        }
+
+        if (responseData && responseData.candidates?.[0]?.content?.parts?.[0]?.inlineData) {
+          const base64Data = responseData.candidates[0].content.parts[0].inlineData.data;
+          const mimeType = responseData.candidates[0].content.parts[0].inlineData.mimeType || "audio/L16;rate=24000";
+          
+          let sampleRate = 24000;
+          const match = mimeType.match(/rate=(\d+)/);
+          if (match) sampleRate = parseInt(match[1]);
+
+          const rawAudio = atob(base64Data);
+          const pcmBuffer = new Uint8Array(rawAudio.length);
+          for (let i = 0; i < rawAudio.length; i++) {
+            pcmBuffer[i] = rawAudio.charCodeAt(i);
+          }
+
+          const wavBlob = pcmToWav(pcmBuffer, sampleRate);
+          const audioUrl = URL.createObjectURL(wavBlob);
+          const audio = new Audio(audioUrl);
+          audio.play();
+
+          aiVoiceStatus.innerHTML = `<i class="fa-solid fa-volume-high text-emerald-400"></i> Głos AI: Mówię`;
+          audio.onended = () => {
+            aiVoiceStatus.innerHTML = `<i class="fa-solid fa-robot"></i> Głos AI Bambiczek: Gotowy`;
+          };
+          return;
+        }
+      } catch (err) {
+        console.warn("Fallback do domyślnego syntezatora przeglądarki", err);
+      }
+
+      // Fallback - Web Speech API
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.lang = 'pl-PL';
+        utterance.rate = 1.0;
+        window.speechSynthesis.speak(utterance);
+      }
+      aiVoiceStatus.innerHTML = `<i class="fa-solid fa-robot"></i> Głos AI Bambiczek: Gotowy`;
+    }
+
+    // REPOZITORIUM WEJŚCIA GŁOSOWEGO (MIKROFON)
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SpeechRecognition) {
+      const recognition = new SpeechRecognition();
+      recognition.lang = 'pl-PL';
+
+      recognition.onstart = () => micBtn.classList.add('pulse-mic', 'bg-red-600');
+      recognition.onresult = (e) => {
+        const text = e.results[0][0].transcript;
+        destInput.value = text;
+        generateRoute(text);
+      };
+      recognition.onend = () => micBtn.classList.remove('pulse-mic', 'bg-red-600');
+
+      micBtn.addEventListener('click', () => {
+        try { recognition.start(); } catch(e) { recognition.stop(); }
+      });
+    }
+
+    function quickSet(cityName) {
+      destInput.value = cityName;
+      generateRoute(cityName);
+    }
+
+    // TWORZENIE TRASY W ZALEŻNOŚCI OD WPISANEGO CELU
+    function generateRoute(destName) {
+      if (!destName.trim()) return;
+
+      const key = destName.toLowerCase();
+      destinationText.innerText = "Cel: " + destName;
+
+      if (routeTemplates[key]) {
+        activeRoute = JSON.parse(JSON.stringify(routeTemplates[key]));
+      } else {
+        // Dynamiczna uniwersalna trasa
+        activeRoute = [
+          { turn: 'straight', text: `Ruszaj prosto trasą w stronę ${destName}.`, dist: 1200, type: 'straight' },
+          { turn: 'roundabout', text: 'Za 300 metrów zjedź drugim zjazdem z ronda.', dist: 300, type: 'roundabout' },
+          { turn: 'left', text: 'Za 150 metrów skręć w lewo.', dist: 150, type: 'left' },
+          { turn: 'right', text: `Skręć w prawo do docelowego miejsca w ${destName}.`, dist: 100, type: 'right' },
+          { turn: 'arrive', text: `Dotarłeś na miejsce w ${destName}!`, dist: 0, type: 'arrive' }
+        ];
+      }
+
+      currentStep = 0;
+      progress = 0;
+      updateInstructionUI();
+      speakAI(`Wyznaczono trasę do ${destName}. Naciśnij start aby ruszyć.`);
+    }
+
+    // AKTUALIZACJA WSKAZÓWEK NADAWANYCH W NAWIGACJI
+    function updateInstructionUI() {
+      if (currentStep < activeRoute.length) {
+        const step = activeRoute[currentStep];
+        nextTurnText.innerText = step.text;
+
+        let iconHTML = '<i class="fa-solid fa-arrow-up"></i>';
+        if (step.type === 'right') iconHTML = '<i class="fa-solid fa-arrow-turn-up text-yellow-400 rotate-90"></i>';
+        if (step.type === 'left') iconHTML = '<i class="fa-solid fa-arrow-turn-up text-yellow-400 -rotate-90"></i>';
+        if (step.type === 'roundabout') iconHTML = '<i class="fa-solid fa-rotate-right text-yellow-400"></i>';
+        if (step.type === 'arrive') iconHTML = '<i class="fa-solid fa-flag-checkered text-emerald-400"></i>';
+
+        directionIcon.innerHTML = iconHTML;
+
+        // Liczenie łącznej odległości i czasu
+        let totalMeters = Math.round((1 - progress) * step.dist);
+        for(let i = currentStep + 1; i < activeRoute.length; i++) {
+          totalMeters += activeRoute[i].dist;
+        }
+
+        if (totalMeters >= 1000) {
+          etaDist.innerText = (totalMeters / 1000).toFixed(1) + ' km';
+        } else {
+          etaDist.innerText = totalMeters + ' m';
+        }
+
+        const speedKMH = currentMode === 'car' ? 80 : 5;
+        const totalMinutes = Math.ceil((totalMeters / 1000) / speedKMH * 60);
+
+        if (totalMinutes > 60) {
+          const h = Math.floor(totalMinutes / 60);
+          const m = totalMinutes % 60;
+          etaTime.innerText = `${h} godz ${m} min`;
+        } else {
+          etaTime.innerText = `${totalMinutes} min`;
+        }
+      }
+    }
+
+    // PRZYCISKI WŁĄCZANIA NAWIGACJI
+    driveBtn.addEventListener('click', () => {
+      isNavigating = true;
+      driveBtn.classList.add('hidden');
+      stopBtn.classList.remove('hidden');
+      targetSpeed = currentMode === 'car' ? 90 : 6;
+      speakAI(activeRoute[currentStep].text);
+    });
+
+    stopBtn.addEventListener('click', () => {
+      isNavigating = false;
+      targetSpeed = 0;
+      stopBtn.classList.add('hidden');
+      driveBtn.classList.remove('hidden');
+      speakAI("Zatrzymano prowadzenie po trasie.");
+    });
+
+    searchBtn.addEventListener('click', () => generateRoute(destInput.value));
+    destInput.addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') generateRoute(destInput.value);
+    });
+
+    // ZEGAR
+    setInterval(() => {
+      const now = new Date();
+      clockText.innerText = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }, 1000);
+
+    // KANWAS I RENDERING TRÓJWYMIAROWY
+    function resizeCanvas() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    let cameraZ = 0;
+
+    function drawRoundabout(ctx, w, h, horizon) {
+      // Rysowanie ronda na drodze
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.ellipse(w / 2, horizon + (h - horizon) * 0.5, 120, 40, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#eab308';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+    }
+
+    function render3DScene() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const w = canvas.width;
+      const h = canvas.height;
+      const horizon = h * 0.45;
+
+      // Zmiana prędkości
+      speed += (targetSpeed - speed) * 0.05;
+      speedometer.innerText = Math.round(speed);
+
+      if (isNavigating && activeRoute.length > 0) {
+        cameraZ += speed * 0.2;
+        progress += (speed * 0.00025);
+
+        const currentType = activeRoute[currentStep].type;
+        if (currentType === 'right' && progress > 0.5) steeringAngle = 30;
+        else if (currentType === 'left' && progress > 0.5) steeringAngle = -30;
+        else if (currentType === 'roundabout' && progress > 0.3) steeringAngle = -15;
+        else steeringAngle = 0;
+
+        wheel.style.transform = `rotate(${steeringAngle}deg)`;
+
+        if (progress >= 1) {
+          progress = 0;
+          currentStep++;
+          if (currentStep >= activeRoute.length) {
+            isNavigating = false;
+            targetSpeed = 0;
+            stopBtn.classList.add('hidden');
+            driveBtn.classList.remove('hidden');
+          } else {
+            speakAI(activeRoute[currentStep].text);
+          }
+        }
+        updateInstructionUI();
+      }
+
+      // Niebo
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, horizon);
+      skyGrad.addColorStop(0, '#020617');
+      skyGrad.addColorStop(1, '#1e1b4b');
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, w, horizon);
+
+      // Trawa / Teren wokół drogi
+      const groundGrad = ctx.createLinearGradient(0, horizon, 0, h);
+      groundGrad.addColorStop(0, '#065f46');
+      groundGrad.addColorStop(1, '#022c22');
+      ctx.fillStyle = groundGrad;
+      ctx.fillRect(0, horizon, w, h - horizon);
+
+      // Droga Trapezowa 3D
+      const roadBottomWidth = w * 0.75;
+      const roadTopWidth = w * 0.06;
+
+      const p1 = { x: w / 2 - roadTopWidth / 2, y: horizon };
+      const p2 = { x: w / 2 + roadTopWidth / 2, y: horizon };
+      const p3 = { x: w / 2 + roadBottomWidth / 2, y: h };
+      const p4 = { x: w / 2 - roadBottomWidth / 2, y: h };
+
+      ctx.fillStyle = '#334155';
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p2.x, p2.y);
+      ctx.lineTo(p3.x, p3.y);
+      ctx.lineTo(p4.x, p4.y);
+      ctx.closePath();
+      ctx.fill();
+
+      // Pobocze
+      ctx.strokeStyle = '#eab308';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p4.x, p4.y);
+      ctx.moveTo(p2.x, p2.y);
+      ctx.lineTo(p3.x, p3.y);
+      ctx.stroke();
+
+      // Pas na środku
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 6;
+      for (let i = 0; i < 10; i++) {
+        let lineZ = ((i * 100) - (cameraZ % 100));
+        if (lineZ < 0) lineZ += 1000;
+        let k = lineZ / 1000;
+        let lineY = horizon + (h - horizon) * (1 - k);
+        let lineWidth = (1 - k) * 30;
+
+        if (lineY > horizon && lineY < h) {
+          ctx.beginPath();
+          ctx.moveTo(w / 2, lineY);
+          ctx.lineTo(w / 2, lineY + lineWidth);
+          ctx.stroke();
+        }
+      }
+
+      // Rondo na trasie jeśli aktualny krok to 'roundabout'
+      if (activeRoute[currentStep]?.type === 'roundabout' && progress > 0.2) {
+        drawRoundabout(ctx, w, h, horizon);
+      }
+
+      // Kokpit Auta
+      if (currentMode === 'car') {
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.moveTo(0, h);
+        ctx.lineTo(w * 0.15, h * 0.82);
+        ctx.lineTo(w * 0.85, h * 0.82);
+        ctx.lineTo(w, h);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      requestAnimationFrame(render3DScene);
+    }
+
+    window.onload = function() {
+      render3DScene();
+    };
+  </script>
+</body>
+</html>
+
